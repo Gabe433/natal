@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Operation Love Quest</title>
+    <style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+    background: #17152b;
+    overflow: hidden;
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+#game-container {
+    width: 100%;
+    max-width: 960px;
+    height: min(56.25vw, 540px, 100dvh);
+}
+
+#controlos { display: none; }
+
+/* Botões só em ecrãs táteis */
+@media (pointer: coarse) {
+    #controlos {
+        display: flex;
+        justify-content: space-between;
+        position: fixed;
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+    }
+    #controlos button {
+        width: 68px;
+        height: 68px;
+        margin-right: 12px;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(255, 120, 174, 0.6);
+        color: #fff;
+        font-size: 26px;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    #controlos > button { margin-right: 0; }
+}
+
+body { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#controlos { z-index: 2; pointer-events: none; }
+#controlos button { pointer-events: auto; }
+
+#roda { display: none; }
+@media (pointer: coarse) and (orientation: portrait) {
+    #roda {
+        display: flex; position: fixed; inset: 0; z-index: 10;
+        align-items: center; justify-content: center; padding: 32px;
+        background: #17152b; color: #ff78ae;
+        font: bold 24px/1.5 sans-serif; text-align: center;
+    }
+}
+</style>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
+    
+</head>
+<body>
+    <div id="game-container"></div>
+    <div id="controlos">
+        <div>
+            <button data-tecla="esquerda" aria-label="Esquerda">◀</button>
+            <button data-tecla="direita" aria-label="Direita">▶</button>
+        </div>
+        <button data-tecla="saltar" aria-label="Saltar">▲</button>
+    </div>
+    <div id="roda">Roda o telemóvel para jogar 💕<br>↻</div>
+<script>
+// ===================== PERSONALIZA AQUI =====================
+const TEXTOS = {
+    titulo: "OPERATION LOVE QUEST",
+    intro: "Apanha todos os corações para abrires o teu presente.",
+    // Um coração por mensagem (máximo 8)
+    memorias: [
+        "O dia em que nos conhecemos. (escreve aqui)",
+        "O nosso primeiro encontro. (escreve aqui)",
+        "A viagem que nunca vou esquecer. (escreve aqui)",
+        "Aquela piada que só nós percebemos. (escreve aqui)",
+        "O que mais adoro em ti. (escreve aqui)",
+        "O que quero viver contigo. (escreve aqui)"
+    ],
+    final: "Feliz Natal, meu amor!\n\nO teu presente está escondido em...\n(escreve aqui a pista)"
+};
+// ============================================================
+
+const LARGURA = 960, ALTURA = 540, MUNDO = 4200;
+const toque = { esquerda: false, direita: false, saltar: false };
+
+// ===================== PERSONAGENS =====================
+const CORES = {
+    pele: 0xffd3b0, cabeloDela: 0x15121c, cabeloMeu: 0x221d29,
+    roupaDela: 0xe8456f, roupaMinha: 0x2f8f6b
+};
+
+// Pernas e sapatos para cada pose
+const PERNAS = {
+    parada: [[15, 50], [25, 50]],
+    passo1: [[11, 49], [29, 47]],
+    passo2: [[17, 47], [23, 50]],
+    salto:  [[12, 46], [28, 46]]
+};
+// Posição das mãos para cada pose
+const MAOS = {
+    parada: [[9, 48], [39, 48]],
+    passo1: [[7, 43], [39, 49]],
+    passo2: [[9, 49], [41, 43]],
+    salto:  [[6, 29], [42, 29]],
+    abrir:  [[2, 37], [46, 37]],
+    acenar: [[9, 48], [45, 24]]
+};
+
+// Corpo base (48 x 64), deslocado dx para a direita
+function corpo(g, dx, roupa, pose, bracos = true) {
+    (PERNAS[pose] || PERNAS.parada).forEach(([x, y]) => {
+        g.fillStyle(0x2b2b4a).fillRoundedRect(dx + x, y, 8, 11, 3);
+        g.fillStyle(0x6b2d3e).fillRoundedRect(dx + x - 1, y + 8, 11, 5, 2);
+    });
+    g.fillStyle(roupa).fillRoundedRect(dx + 12, 34, 24, 21, 8);
+    g.fillStyle(0xffffff).fillRect(dx + 17, 35, 14, 3);
+    if (!bracos) return;
+    (MAOS[pose] || MAOS.parada).forEach(([x, y], i) => {
+        g.lineStyle(5, roupa).lineBetween(dx + (i ? 34 : 14), 39, dx + x, y);
+        g.fillStyle(CORES.pele).fillCircle(dx + x, y, 3);
+    });
+}
+
+function cara(g, dx, feliz) {
+    g.fillStyle(CORES.pele).fillCircle(dx + 24, 22, 13);
+    if (feliz) {
+        // Olhos fechados de felicidade
+        g.lineStyle(1.8, 0x222222);
+        [19, 29].forEach(x => g.lineBetween(dx + x - 3, 24, dx + x, 21).lineBetween(dx + x, 21, dx + x + 3, 24));
+    } else {
+        g.fillStyle(0x222222).fillCircle(dx + 19, 23, 1.8).fillCircle(dx + 29, 23, 1.8);
+    }
+    g.fillStyle(0xff9a9a).fillCircle(dx + 16, 27, 2).fillCircle(dx + 32, 27, 2);
+    g.fillStyle(0xa84a55).fillRoundedRect(dx + 21, 29, 6, feliz ? 3 : 2, 1);
+}
+
+// Ela: cabelo preto comprido
+function desenharEla(g, dx, pose = "parada", feliz = false, bracos = true) {
+    g.fillStyle(CORES.cabeloDela).fillRoundedRect(dx + 8, 8, 32, pose === "salto" ? 33 : 37, 13);
+    corpo(g, dx, CORES.roupaDela, pose, bracos);
+    cara(g, dx, feliz);
+    g.fillStyle(CORES.cabeloDela).fillEllipse(dx + 24, 12, 29, 12)
+        .fillTriangle(dx + 10, 12, dx + 25, 10, dx + 11, 25);
+    g.fillStyle(0xffd447).fillCircle(dx + 34, 12, 3);
+}
+
+// Eu: caracóis e óculos
+function desenharEu(g, dx, pose = "parada", feliz = false, bracos = true) {
+    corpo(g, dx, CORES.roupaMinha, pose, bracos);
+    cara(g, dx, feliz);
+    g.fillStyle(CORES.cabeloMeu);
+    [[11, 21, 4], [11, 15, 5], [15, 10, 6], [21, 7, 6], [28, 7, 6], [34, 10, 6], [37, 15, 5], [37, 21, 4],
+     [19, 12, 4], [25, 12, 4], [31, 13, 4]].forEach(([x, y, r]) => g.fillCircle(dx + x, y, r));
+    g.lineStyle(1.8, 0x77778f);
+    g.strokeCircle(dx + 19, 23, 4.5).strokeCircle(dx + 29, 23, 4.5);
+    g.lineBetween(dx + 23.5, 23, dx + 24.5, 23);
+}
+
+// Os dois abraçados (80 x 64)
+function desenharAbraco(g) {
+    desenharEla(g, 4, "parada", true, false);
+    desenharEu(g, 28, "parada", true, false);
+    g.lineStyle(6, CORES.roupaDela).lineBetween(32, 42, 59, 47);
+    g.lineStyle(6, CORES.roupaMinha).lineBetween(48, 39, 21, 45);
+    g.fillStyle(CORES.pele).fillCircle(60, 47, 3.5).fillCircle(20, 45, 3.5);
+}
+
+// Inimigo: boneco de neve rabugento (40 x 40)
+function desenharInimigo(g, passo) {
+    g.fillStyle(0x2b2b4a).fillRoundedRect(passo ? 5 : 9, 34, 11, 6, 3).fillRoundedRect(passo ? 24 : 20, 34, 11, 6, 3);
+    g.fillStyle(0xdcecff).fillCircle(20, 21, 17);
+    g.fillStyle(0x222222).fillCircle(14, 19, 2.5).fillCircle(26, 19, 2.5);
+    g.lineStyle(2.5, 0x222222).lineBetween(9, 12, 17, 16).lineBetween(31, 12, 23, 16).lineBetween(15, 30, 25, 30);
+    g.fillStyle(0xff8a3d).fillTriangle(18, 22, 18, 27, 30, 25);
+}
+// ========================================================
+
+// ===================== NÍVEL =====================
+const VIDAS = 5;
+const CHAO = [[0, 600], [740, 1150], [1310, 1500], [1860, 2300], [2450, 2750], [2910, 3350], [3520, 4200]];
+// [x, y, largura]
+const PLATAFORMAS = [[230, 390, 120], [430, 300, 130], [900, 390, 120], [1040, 300, 80],
+    [2000, 390, 130], [2180, 300, 90], [3050, 390, 120], [3220, 300, 80]];
+const CORACOES = [[495, 255], [1080, 255], [1680, 375], [2225, 255], [2830, 360], [3260, 255], [960, 345], [2065, 345]];
+// [início, fim] do percurso de cada inimigo
+const INIMIGOS = [[300, 500], [860, 1060], [1960, 2160], [2540, 2660], [3040, 3220], [3650, 3900]];
+// Pontos onde ela reaparece
+const REGRESSOS = [80, 780, 1350, 1900, 2490, 2950, 3560];
+// =================================================
+
+class Jogo extends Phaser.Scene {
+    constructor() { super("jogo"); }
+
+    create() {
+        this.apanhados = 0;
+        this.vidas = VIDAS;
+        this.protegidaAte = 0;
+        this.regresso = REGRESSOS[0];
+        this.estavaNoChao = true;
+        this.parado = true;
+        this.terminado = false;
+        this.ultimoChao = 0;
+        this.pedidoSalto = -1000;
+        this.saltoAntes = false;
+        Object.keys(toque).forEach(k => toque[k] = false);
+
+        this.criarTexturas();
+        this.criarCenario();
+
+        this.physics.world.setBounds(0, 0, MUNDO, ALTURA + 200);
+        this.cameras.main.setBounds(0, 0, MUNDO, ALTURA);
+
+        const chao = this.physics.add.staticGroup();
+        CHAO.forEach(([a, b]) => this.bloco(chao, a, 480, b - a, 60));
+        PLATAFORMAS.forEach(([x, y, w]) => this.bloco(chao, x, y, w, 20));
+
+        // Plataforma móvel sobre o buraco grande
+        const movel = this.physics.add.image(1580, 490, "gelo").setImmovable(true);
+        movel.body.allowGravity = false;
+        movel.body.setFriction(1, 0);
+        movel.setVelocityX(80);
+        this.movel = movel;
+
+        // O corpo físico é invisível; a "boneca" é o que se vê e se anima
+        this.jogadora = this.physics.add.sprite(80, 448, "ela_parada").setVisible(false);
+        this.jogadora.body.setSize(28, 56).setOffset(10, 8);
+        this.jogadora.setCollideWorldBounds(true);
+        this.boneca = this.add.sprite(80, 480, "ela_parada").setOrigin(0.5, 1).setDepth(3);
+        this.physics.world.checkCollision.down = false;
+        this.physics.add.collider(this.jogadora, chao);
+        this.physics.add.collider(this.jogadora, movel);
+        this.cameras.main.startFollow(this.jogadora, true, 0.1, 0.1);
+
+        this.po = this.add.particles(0, 0, "floco", {
+            emitting: false, lifespan: 400, speed: { min: 30, max: 110 },
+            angle: { min: 180, max: 360 }, scale: { start: 1, end: 0 }
+        }).setDepth(4);
+
+        const seguir = () => {
+            if (!this.terminado) this.boneca.setPosition(this.jogadora.x, this.jogadora.y + 32);
+        };
+        this.events.on("postupdate", seguir);
+        this.events.once("shutdown", () => this.events.off("postupdate", seguir));
+
+        // Corações
+        const mensagens = TEXTOS.memorias.slice(0, CORACOES.length);
+        this.total = mensagens.length;
+        mensagens.forEach((msg, i) => {
+            const c = this.physics.add.image(CORACOES[i][0], CORACOES[i][1], "coracao");
+            c.body.allowGravity = false;
+            this.tweens.add({ targets: c, scale: 1.2, duration: 600, yoyo: true, repeat: -1 });
+            this.physics.add.overlap(this.jogadora, c, () => {
+                this.po.explode(14, c.x, c.y);
+                c.destroy();
+                this.apanhados++;
+                this.atualizarContador();
+                this.som([660, 880]);
+                this.painel(msg, "Continuar");
+            });
+        });
+
+        // Inimigos (opcionais: saltar em cima vence-os)
+        this.inimigos = INIMIGOS.map(([a, b]) => {
+            const m = this.physics.add.sprite(b, 460, "inimigo1");
+            m.body.allowGravity = false;
+            m.body.setSize(30, 32).setOffset(5, 8);
+            m.limites = [a, b];
+            m.setVelocityX(-70);
+            m.play("marchar");
+            this.physics.add.overlap(this.jogadora, m, () => this.tocarInimigo(m));
+            return m;
+        });
+
+        // Final: eu à espera dela, ao lado do presente
+        this.add.image(4130, 448, "presente");
+        const eu = this.add.image(4050, 480, "eu_parada").setOrigin(0.5, 1).setDepth(2);
+        this.tweens.add({ targets: eu, scaleY: 1.03, duration: 700, yoyo: true, repeat: -1 });
+        this.time.addEvent({ delay: 450, loop: true, callback: () => {
+            if (!this.terminado) eu.setTexture(eu.texture.key === "eu_parada" ? "eu_acenar" : "eu_parada");
+        } });
+        const zona = this.add.zone(4050, 330, 40, 300);
+        this.physics.add.existing(zona, true);
+        this.aviso = 0;
+        this.physics.add.overlap(this.jogadora, zona, () => {
+            if (this.terminado) return;
+            if (this.apanhados < this.total) {
+                if (this.time.now > this.aviso) {
+                    this.aviso = this.time.now + 3000;
+                    const t = this.add.text(3990, 380, `Faltam ${this.total - this.apanhados} ♥`,
+                        { fontSize: "20px", color: "#ffffff", backgroundColor: "#c2356f", padding: { x: 8, y: 4 } })
+                        .setOrigin(0.5);
+                    this.time.delayedCall(2000, () => t.destroy());
+                }
+                return;
+            }
+            this.abracar(eu);
+        });
+
+        this.contador = this.add.text(20, 20, "",
+            { fontSize: "26px", color: "#ff78ae", fontStyle: "bold" }).setScrollFactor(0).setDepth(5);
+        this.atualizarContador();
+
+        this.teclas = this.input.keyboard.createCursorKeys();
+        this.physics.pause();
+        this.painel(`${TEXTOS.titulo}\n\n${TEXTOS.intro}\n\n${window.matchMedia("(pointer: coarse)").matches ? "Usa os botões para andar e saltar" : "Setas para andar, espaço para saltar"}\nSalta em cima dos inimigos!`, "Começar");
+    }
+
+    atualizarContador() {
+        this.contador.setText(`♥ ${this.apanhados} / ${this.total}     Vidas: ${this.vidas}`);
+    }
+
+    tocarInimigo(m) {
+        if (this.terminado || this.parado || !m.body.enable) return;
+        const j = this.jogadora;
+        // Veio de cima: vence o inimigo
+        if (j.body.velocity.y > 0 && j.body.bottom < m.body.top + 20) {
+            m.body.enable = false;
+            m.anims.stop();
+            j.setVelocityY(-300);
+            this.po.explode(18, m.x, m.y);
+            this.som([220, 440]);
+            this.tweens.add({ targets: m, scaleY: 0.2, scaleX: 1.4, y: 476, alpha: 0, duration: 350,
+                onComplete: () => m.setVisible(false) });
+        } else if (this.time.now > this.protegidaAte) {
+            this.perderVida();
+        }
+    }
+
+    perderVida() {
+        this.vidas--;
+        this.atualizarContador();
+        this.som([300, 220, 150]);
+        this.cameras.main.shake(250, 0.01);
+        if (this.vidas <= 0) {
+            this.terminado = true;
+            this.painel("Oh não!\n\nAinda estou à tua espera.\nTentas outra vez?", "Tentar outra vez",
+                () => this.scene.restart());
+            return;
+        }
+        this.protegidaAte = this.time.now + 2000;
+        this.jogadora.setPosition(this.regresso, 448).setVelocity(0, 0);
+        this.tweens.add({ targets: this.boneca, alpha: 0.2, duration: 150, yoyo: true, repeat: 6,
+            onComplete: () => this.boneca.setAlpha(1) });
+    }
+
+    animar(noChao, vx) {
+        const b = this.boneca;
+        if (noChao && !this.estavaNoChao) {
+            // Aterragem: achata e levanta pó
+            this.po.explode(8, b.x, b.y);
+            this.tweens.add({ targets: b, scaleX: 1.25, scaleY: 0.75, duration: 80, yoyo: true });
+        }
+        this.estavaNoChao = noChao;
+        if (!noChao) {
+            b.anims.stop();
+            b.setTexture("ela_salto");
+        } else if (vx !== 0) {
+            b.play("andar", true);
+        } else {
+            b.anims.stop();
+            b.setTexture(this.time.now % 3000 < 130 ? "ela_pisca" : "ela_parada");
+        }
+        b.setAngle(vx === 0 ? 0 : vx > 0 ? 4 : -4);
+    }
+
+    bloco(grupo, x, y, w, h) {
+        grupo.create(x + w / 2, y + h / 2, "bloco").setDisplaySize(w, h).setVisible(false).refreshBody();
+
+        // Terra com uma camada de neve ondulada por cima
+        const g = this.add.graphics();
+        g.fillStyle(0x4a3b63).fillRoundedRect(x, y, w, h, 8);
+        g.fillStyle(0x5d4b7a);
+        for (let i = x + 18; i < x + w - 8; i += 34) g.fillCircle(i, y + h - 7, 3);
+        g.fillStyle(0xf1f7ff).fillRoundedRect(x, y, w, 9, 4);
+        for (let i = x + 8; i <= x + w - 8; i += 16) g.fillCircle(i, y + 8, 6);
+    }
+
+    criarTexturas() {
+        if (this.textures.exists("bloco")) return;
+        const g = this.make.graphics({ add: false });
+        const gerar = (nome, w, h) => { g.generateTexture(nome, w, h); g.clear(); };
+
+        // Plataforma de gelo (móvel) e base invisível para as colisões
+        g.fillStyle(0x7fc8e8).fillRoundedRect(0, 0, 130, 20, 8);
+        g.fillStyle(0xeef9ff).fillRoundedRect(4, 2, 122, 6, 3);
+        gerar("gelo", 130, 20);
+        g.fillStyle(0xffffff).fillRect(0, 0, 8, 8);
+        gerar("bloco", 8, 8);
+
+        ["parada", "passo1", "passo2", "salto", "abrir"].forEach(pose => {
+            desenharEla(g, 0, pose);
+            gerar("ela_" + pose, 48, 64);
+        });
+        desenharEla(g, 0, "parada", true);
+        gerar("ela_pisca", 48, 64);
+        ["parada", "passo1", "passo2", "acenar", "abrir"].forEach(pose => {
+            desenharEu(g, 0, pose);
+            gerar("eu_" + pose, 48, 64);
+        });
+        desenharAbraco(g);
+        gerar("abraco", 80, 64);
+        desenharInimigo(g, false);
+        gerar("inimigo1", 40, 40);
+        desenharInimigo(g, true);
+        gerar("inimigo2", 40, 40);
+
+        g.fillStyle(0xff4f86).fillCircle(9, 9, 8).fillCircle(23, 9, 8).fillTriangle(2, 13, 30, 13, 16, 29);
+        gerar("coracao", 32, 30);
+
+        g.fillStyle(0xc2356f).fillRect(4, 18, 56, 46);
+        g.fillStyle(0xffd447).fillRect(28, 18, 8, 46).fillRect(0, 14, 64, 10).fillCircle(24, 9, 8).fillCircle(40, 9, 8);
+        gerar("presente", 64, 64);
+
+        g.fillStyle(0x754321).fillRect(40, 108, 16, 22);
+        g.fillStyle(0x13834e).fillTriangle(0, 110, 96, 110, 48, 60);
+        g.fillStyle(0x107448).fillTriangle(10, 80, 86, 80, 48, 34);
+        g.fillStyle(0x0b5938).fillTriangle(20, 52, 76, 52, 48, 12);
+        g.fillStyle(0xffd447).fillCircle(48, 12, 8).fillCircle(60, 74, 4);
+        g.fillStyle(0xff4b60).fillCircle(32, 98, 4).fillCircle(42, 66, 4);
+        g.fillStyle(0x66ccff).fillCircle(68, 100, 4);
+        gerar("arvore", 96, 130);
+
+        g.fillStyle(0xffffff).fillCircle(3, 3, 3);
+        gerar("floco", 6, 6);
+        g.destroy();
+
+        const quadros = nomes => nomes.map(key => ({ key }));
+        this.anims.create({ key: "andar", frames: quadros(["ela_passo1", "ela_parada", "ela_passo2", "ela_parada"]), frameRate: 11, repeat: -1 });
+        this.anims.create({ key: "marchar", frames: quadros(["inimigo1", "inimigo2"]), frameRate: 6, repeat: -1 });
+    }
+
+    criarCenario() {
+        // Céu em degradé
+        const ceu = this.add.graphics().setScrollFactor(0);
+        const cima = Phaser.Display.Color.ValueToColor(0x14122e);
+        const baixo = Phaser.Display.Color.ValueToColor(0x6a4a86);
+        for (let i = 0; i < 54; i++) {
+            const c = Phaser.Display.Color.Interpolate.ColorWithColor(cima, baixo, 53, i);
+            ceu.fillStyle(Phaser.Display.Color.GetColor(c.r, c.g, c.b)).fillRect(0, i * 10, LARGURA, 10);
+        }
+
+        for (let i = 0; i < 70; i++) {
+            this.add.circle(Phaser.Math.Between(0, LARGURA), Phaser.Math.Between(0, 330),
+                Phaser.Math.Between(1, 2), 0xffffff, 0.7).setScrollFactor(0);
+        }
+        const brilho = this.add.circle(820, 90, 60, 0xffdca0, 0.1).setScrollFactor(0);
+        this.tweens.add({ targets: brilho, alpha: 0.25, scale: 1.2, duration: 2000, yoyo: true, repeat: -1 });
+        this.add.circle(820, 90, 38, 0xffedb5).setScrollFactor(0);
+
+        // Montanhas com neve no topo, em duas camadas de profundidade
+        const serra = (fator, cor, altura, passo) => {
+            const g = this.add.graphics().setScrollFactor(fator, 1);
+            for (let x = -100; x < 2200; x += passo) {
+                const topo = 480 - altura;
+                g.fillStyle(cor).fillTriangle(x, 480, x + passo * 0.75, topo, x + passo * 1.5, 480);
+                g.fillStyle(0xcdd6f4, 0.8).fillTriangle(
+                    x + passo * 0.6, topo + altura * 0.2, x + passo * 0.75, topo,
+                    x + passo * 0.9, topo + altura * 0.2);
+            }
+        };
+        serra(0.15, 0x2c2755, 270, 330);
+        serra(0.35, 0x3b3470, 180, 260);
+
+        // Luzes de Natal no topo
+        const cores = [0xff4b60, 0xffd447, 0x66ccff, 0x75d69c];
+        for (let x = 10, i = 0; x < MUNDO; x += 40, i++) {
+            const y = 6 + Math.sin(i * 0.8) * 5;
+            const luz = this.add.circle(x, y, 4, cores[i % 4]);
+            this.tweens.add({ targets: luz, alpha: 0.35, duration: 600, delay: (i % 4) * 200, yoyo: true, repeat: -1 });
+        }
+
+        [140, 540, 800, 1400, 1950, 2520, 2980, 3600, 3880].forEach(x =>
+            this.add.image(x, 482, "arvore").setOrigin(0.5, 1));
+
+        this.add.particles(0, 0, "floco", {
+            x: { min: 0, max: LARGURA }, y: -10, lifespan: 9000,
+            speedY: { min: 40, max: 90 }, speedX: { min: -20, max: 20 },
+            scale: { min: 0.3, max: 1 }, alpha: 0.8, frequency: 90
+        }).setScrollFactor(0);
+    }
+
+    abracar(eu) {
+        this.terminado = true;
+        this.parado = true;
+        const j = this.jogadora, ela = this.boneca;
+        const lado = j.x <= eu.x ? -1 : 1;
+        j.body.enable = false;
+        this.tweens.killTweensOf([ela, eu]);
+        ela.setAlpha(1).setScale(1).setAngle(0).setFlipX(lado > 0);
+        eu.setScale(1);
+        this.contador.setVisible(false);
+        this.cameras.main.zoomTo(2, 1500, "Sine.easeInOut");
+
+        const meio = eu.x + lado * 36;
+        const coracoes = (quantos) => this.add.particles(meio, 420, "coracao", {
+            speed: { min: 30, max: 100 }, angle: { min: 220, max: 320 }, lifespan: 1800,
+            scale: { start: 0.6, end: 0.1 }, alpha: { start: 1, end: 0 }, frequency: quantos
+        }).setDepth(4);
+
+        // 1) Ela corre até mim
+        ela.play("andar", true);
+        eu.setTexture("eu_parada");
+        this.tweens.add({
+            targets: ela, x: eu.x + lado * 72, y: 480, duration: 900,
+            onComplete: () => {
+                // 2) Abrimos os braços
+                ela.anims.stop();
+                ela.setTexture("ela_abrir");
+                eu.setTexture("eu_abrir");
+                this.time.delayedCall(600, () => {
+                    // 3) Saltamos para os braços um do outro
+                    this.tweens.add({ targets: eu, x: meio + 8, duration: 350, ease: "Quad.easeIn" });
+                    this.tweens.add({ targets: ela, y: 450, duration: 175, yoyo: true });
+                    this.tweens.add({ targets: ela, x: meio - 8, duration: 350, ease: "Quad.easeIn",
+                        onComplete: () => this.rodopiar(ela, eu, meio, lado, coracoes) });
+                });
+            }
+        });
+    }
+
+    rodopiar(ela, eu, meio, lado, coracoes) {
+        ela.setVisible(false);
+        eu.setVisible(false);
+        const abraco = this.add.image(meio, 480, "abraco").setOrigin(0.5, 1).setDepth(3).setFlipX(lado > 0);
+        this.cameras.main.flash(300, 255, 200, 220);
+        this.som([523, 659, 784, 1047]);
+        coracoes(140);
+
+        // 4) Abraço com uma volta no ar
+        this.tweens.add({ targets: abraco, y: 455, duration: 600, yoyo: true, ease: "Sine.easeOut" });
+        this.tweens.add({
+            targets: abraco, scaleX: -1, duration: 300, yoyo: true, repeat: 1,
+            onComplete: () => {
+                abraco.setScale(1);
+                this.tweens.add({ targets: abraco, angle: { from: -4, to: 4 }, duration: 800, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+            }
+        });
+
+        // 5) Coração grande por cima de nós
+        const grande = this.add.image(meio, 390, "coracao").setScale(0).setDepth(4);
+        this.tweens.add({
+            targets: grande, scale: 1.6, delay: 1200, duration: 600, ease: "Back.easeOut",
+            onComplete: () => this.tweens.add({ targets: grande, scale: 1.9, duration: 450, yoyo: true, repeat: -1 })
+        });
+
+        this.time.delayedCall(4000, () => {
+            this.cameras.main.zoomTo(1, 800);
+            this.time.delayedCall(850, () =>
+                this.painel(TEXTOS.final, "Jogar outra vez", () => this.scene.restart(), 200));
+        });
+    }
+
+    painel(texto, botao, depois, centro = 270) {
+        this.parado = true;
+        this.physics.pause();
+        const fundo = this.add.rectangle(480, centro, 680, 340, 0x17152b, 0.95).setStrokeStyle(3, 0xff78ae);
+        const msg = this.add.text(480, centro - 35, texto,
+            { fontSize: "22px", color: "#ffffff", align: "center", wordWrap: { width: 620 } }).setOrigin(0.5);
+        const b = this.add.text(480, centro + 130, botao,
+            { fontSize: "22px", color: "#17152b", backgroundColor: "#ff78ae", padding: { x: 20, y: 10 } })
+            .setOrigin(0.5).setInteractive({ useHandCursor: true });
+        const partes = [fundo, msg, b];
+        partes.forEach(p => p.setScrollFactor(0).setDepth(10));
+
+        let fechado = false;
+        const fechar = () => {
+            if (fechado) return;
+            fechado = true;
+            this.input.keyboard.off("keydown-ENTER", fechar);
+            partes.forEach(p => p.destroy());
+            if (depois) return depois();
+            this.parado = false;
+            this.physics.resume();
+        };
+        b.on("pointerdown", fechar);
+        this.input.keyboard.on("keydown-ENTER", fechar);
+        this.events.once("shutdown", () => this.input.keyboard.off("keydown-ENTER", fechar));
+    }
+
+    som(notas) {
+        const ctx = this.sound.context;
+        if (!ctx) return;
+        notas.forEach((f, i) => {
+            const o = ctx.createOscillator(), v = ctx.createGain();
+            const t = ctx.currentTime + i * 0.12;
+            o.frequency.value = f;
+            v.gain.setValueAtTime(0.12, t);
+            v.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+            o.connect(v).connect(ctx.destination);
+            o.start(t);
+            o.stop(t + 0.2);
+        });
+    }
+
+    update(time) {
+        if (this.movel.x >= 1780) this.movel.setVelocityX(-80);
+        else if (this.movel.x <= 1580) this.movel.setVelocityX(80);
+
+        this.inimigos.forEach(m => {
+            if (!m.body.enable) return;
+            if (m.x <= m.limites[0]) m.setVelocityX(70).setFlipX(true);
+            else if (m.x >= m.limites[1]) m.setVelocityX(-70).setFlipX(false);
+        });
+
+        if (this.parado || this.terminado) return;
+        const j = this.jogadora;
+        const esq = this.teclas.left.isDown || toque.esquerda;
+        const dir = this.teclas.right.isDown || toque.direita;
+        const salto = this.teclas.space.isDown || this.teclas.up.isDown || toque.saltar;
+
+        const vx = esq ? -250 : dir ? 250 : 0;
+        j.setVelocityX(vx);
+        if (esq) this.boneca.setFlipX(true);
+        else if (dir) this.boneca.setFlipX(false);
+
+        // Pequena tolerância para o salto ser mais agradável
+        const noChao = j.body.blocked.down || j.body.touching.down;
+        if (noChao) this.ultimoChao = time;
+        if (salto && !this.saltoAntes) this.pedidoSalto = time;
+        this.saltoAntes = salto;
+        this.animar(noChao, vx);
+        if (time - this.pedidoSalto < 120 && time - this.ultimoChao < 100) {
+            j.setVelocityY(-480);
+            this.pedidoSalto = this.ultimoChao = -1000;
+            this.po.explode(6, j.x, j.y + 32);
+            this.tweens.add({ targets: this.boneca, scaleX: 0.8, scaleY: 1.2, duration: 120, yoyo: true });
+            this.som([330]);
+        }
+
+        if (noChao) {
+            REGRESSOS.forEach(x => { if (j.x >= x && x > this.regresso) this.regresso = x; });
+        }
+        if (j.y > ALTURA + 60) this.perderVida();
+    }
+}
+
+new Phaser.Game({
+    type: Phaser.AUTO,
+    width: LARGURA,
+    height: ALTURA,
+    parent: "game-container",
+    backgroundColor: "#252044",
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    physics: { default: "arcade", arcade: { gravity: { y: 900 }, debug: false } },
+    scene: Jogo
+});
+
+// Botões para telemóvel
+document.querySelectorAll("[data-tecla]").forEach(botao => {
+    const k = botao.dataset.tecla;
+    botao.addEventListener("pointerdown", e => { e.preventDefault(); toque[k] = true; });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(ev =>
+        botao.addEventListener(ev, () => toque[k] = false));
+    botao.addEventListener("contextmenu", e => e.preventDefault());
+});
+</script>
+</body>
+</html>
