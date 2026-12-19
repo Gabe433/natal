@@ -72,6 +72,8 @@ body { touch-action: none; user-select: none; -webkit-user-select: none; -webkit
 #game-container canvas { image-rendering: pixelated; }
 #controlos button { border: 3px solid #17152b; border-radius: 10px; background: rgba(255, 120, 174, 0.75); box-shadow: inset 0 -5px 0 rgba(0,0,0,0.25); font-family: "Press Start 2P", monospace; }
 #roda { font-family: "Press Start 2P", monospace; font-size: 16px; line-height: 2; }
+
+#som { position: fixed; top: 10px; right: 10px; z-index: 5; width: 46px; height: 46px; border: 3px solid #17152b; border-radius: 10px; background: rgba(255,120,174,0.85); color: #fff; font-size: 22px; cursor: pointer; touch-action: manipulation; }
 </style>
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
     
@@ -85,6 +87,7 @@ body { touch-action: none; user-select: none; -webkit-user-select: none; -webkit
         </div>
         <button data-tecla="saltar" aria-label="Saltar">▲</button>
     </div>
+    <button id="som" aria-label="Música">♪</button>
     <div id="roda">Roda o telemóvel para jogar 💕<br>↻</div>
 <script>
 // ===================== PERSONALIZA AQUI =====================
@@ -104,20 +107,164 @@ const TEXTOS = {
 };
 // ============================================================
 
-const LARGURA = 960, ALTURA = 540, MUNDO = 4200;
+// Música de fundo: põe um ficheiro com este nome ao lado do index.html (ver instruções)
+const MUSICA = { volume: 0.25, bpm: 150 };
+
+const ALTURA_MORCEGO = 355;
+const LARGURA = 960, ALTURA = 540, MUNDO = 11500, EU_X = 11250;
 const FONTE = '"Press Start 2P", monospace';
 const PES = 3; // o contorno por baixo dos pés entra 3px no chão
 const toque = { esquerda: false, direita: false, saltar: false };
 
 // ===================== NÍVEL =====================
 const VIDAS = 5;
-const CHAO = [[0, 600], [740, 1150], [1310, 1500], [1860, 2300], [2450, 2750], [2910, 3350], [3520, 4200]];
+const CHAO = [[0, 600], [740, 1150], [1310, 1500], [1860, 2300], [2450, 2750], [2910, 3350], [3520, 4200],
+    [4380, 4900], [5240, 5700], [5880, 6300], [6460, 6900], [7080, 7600], [7940, 8400], [8580, 9000],
+    [9150, 9700], [9880, 10300], [10640, MUNDO]];
 // [x, y, largura]
 const PLATAFORMAS = [[230, 390, 120], [430, 300, 130], [900, 390, 120], [1040, 300, 80],
-    [2000, 390, 130], [2180, 300, 90], [3050, 390, 120], [3220, 300, 80]];
-const CORACOES = [[495, 255], [1080, 255], [1680, 375], [2225, 255], [2830, 360], [3260, 255], [960, 345], [2065, 345]];
-// [início, fim] do percurso de cada inimigo
-const INIMIGOS = [[300, 500], [860, 1060], [1960, 2160], [2540, 2660], [3040, 3220], [3650, 3900]];
+    [2000, 390, 130], [2180, 300, 90], [3050, 390, 120], [3220, 300, 80],
+    [3750, 390, 120], [3920, 300, 100], [4460, 390, 110], [4620, 300, 100], [4780, 390, 100],
+    [5330, 390, 120], [5500, 300, 110], [6000, 390, 130], [6150, 300, 100], [6620, 390, 120], [6780, 300, 100],
+    [7160, 390, 110], [7320, 300, 100], [7470, 390, 100], [8020, 390, 120], [8180, 300, 110],
+    [8660, 390, 120], [8820, 300, 100], [9230, 390, 110], [9390, 300, 110], [9550, 390, 100],
+    [9960, 390, 130], [10130, 300, 100], [10760, 390, 120], [10920, 300, 100]];
+// Plataformas de gelo que andam: [x esquerda, x direita, y]
+const MOVEIS = [[1580, 1780, 492], [4985, 5155, 492], [7685, 7855, 492], [10385, 10555, 492]];
+// Posições possíveis dos corações; usam-se só tantas quantas as mensagens, bem espaçadas
+const CORACOES = [[495, 255], [1080, 255], [1680, 375], [2225, 255], [2830, 360], [3260, 255],
+    [3970, 255], [4670, 255], [5555, 255], [6200, 255], [6830, 255], [7370, 255], [8235, 255],
+    [8870, 255], [9445, 255], [10180, 255], [10970, 255]];
+// [tipo, início, fim] do percurso de cada inimigo
+const ENIGMAS = [["boneco", 300, 500], ["boneco", 860, 1060], ["pinguim", 1940, 2120], ["slime", 2530, 2660],
+    ["boneco", 3600, 3840], ["slime", 4500, 4780], ["pinguim", 5290, 5650],
+    ["slime", 6000, 6180], ["boneco", 6540, 6800],
+    ["pinguim", 7130, 7500], ["boneco", 7990, 8200], ["slime", 8100, 8300],
+    ["pinguim", 8640, 8920], ["boneco", 9190, 9440], ["slime", 9450, 9600],
+    ["pinguim", 9930, 10200], ["boneco", 10700, 10900],
+    // Morcegos: só em zonas sem plataformas por cima, a voar alto (não apanham quem anda no chão)
+    ["morcego", 1330, 1480], ["morcego", 2480, 2720], ["morcego", 3540, 3710],
+    ["morcego", 4100, 4420], ["morcego", 6920, 7130], ["morcego", 8960, 9200]];
+// Poderes: [tipo, x]. Cada um dura uns segundos
+const PODERES = [["cacau", 1400], ["botas", 2480], ["estrela", 3570], ["cacau", 6500], ["botas", 8650], ["estrela", 10000]];
+const INFO_PODER = {
+    cacau: { nome: "Chocolate quente! Corres mais depressa", dur: 9000, tex: "p_cacau", cor: 0xc9824f },
+    botas: { nome: "Botas de mola! Saltas muito mais alto", dur: 10000, tex: "p_botas", cor: 0xe8456f },
+    estrela: { nome: "Estrela de Natal! Ninguém te pára", dur: 8000, tex: "p_estrela", cor: 0xffd447 }
+};
+const TIPOS = {
+    boneco: { tex: "inimigo1", anim: "marchar", tw: 42, th: 42, bw: 30, bh: 32, vel: 70 },
+    pinguim: { tex: "pin1", anim: "bambolear", tw: 42, th: 48, bw: 28, bh: 38, vel: 100 },
+    slime: { tex: "slime_a", tw: 42, th: 39, bw: 30, bh: 26 },
+    morcego: { tex: "bat2", anim: "bater", tw: 48, th: 27, bw: 30, bh: 16, vel: 55 }
+};
+
+function escolher(lista, n) {
+    if (n >= lista.length) return lista.slice();
+    if (n <= 1) return [lista[0]];
+    return Array.from({ length: n }, (_, i) => lista[Math.round(i * (lista.length - 1) / (n - 1))]);
+}
+
+// ===================== MÚSICA =====================
+const musica = {
+    ctx: null, mestre: null, ligada: true, iniciada: false, timer: null, prox: 0, passo: 0, audio: null,
+    botao() { return document.getElementById("som"); },
+    // "Jingle Bells" (1857, domínio público) em estilo chiptune. [nota, duração em tempos]
+    // Notas: semitons a partir do Dó central (C4 = 0); null = pausa
+    melodia: (() => {
+        const E = 4, F = 5, G = 7, D = 2, C = 0, A = 9, B = 11, C5 = 12, D5 = 14, E5 = 16;
+        const estrofe = [[E,1],[E,1],[E,2],[E,1],[E,1],[E,2],[E,1],[G,1],[C,1.5],[D,.5],[E,4]];
+        const meio = [[F,1],[F,1],[F,1.5],[F,.5],[F,1],[E,1],[E,1],[E,.5],[E,.5]];
+        return [].concat(
+            estrofe, meio, [[E,1],[D,1],[D,1],[E,1],[D,2],[G,2]],
+            estrofe, meio, [[G,1],[G,1],[F,1],[D,1],[C,4]]);
+    })(),
+    // acordes em baixo: um por compasso (raiz grave), 16 compassos
+    baixo: [0,0,0,0, 5,0,7,7, 0,0,0,0, 5,0,7,0],
+    criar() {
+        try { this.ligada = localStorage.getItem("musica") !== "off"; } catch (e) {}
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) { if (this.botao()) this.botao().style.display = "none"; return; }
+        this.atualizar();
+    },
+    garantirAudio() {
+        if (this.ctx) return true;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return false;
+        this.ctx = new AC();
+        this.mestre = this.ctx.createGain();
+        this.mestre.gain.value = MUSICA.volume;
+        this.mestre.connect(this.ctx.destination);
+        this.audio = this.ctx;      // para o código de visibilidade
+        return true;
+    },
+    nota(freq, t, dur, tipo, vol) {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = tipo; o.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.05, dur));
+        o.connect(g); g.connect(this.mestre);
+        o.start(t); o.stop(t + dur + 0.05);
+    },
+    guizo(t) {   // guizos de trenó: ruído curto e agudo
+        const n = Math.floor(this.ctx.sampleRate * 0.05), buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = buf.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+        const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+        s.buffer = buf; f.type = "highpass"; f.frequency.value = 6000; g.gain.value = 0.35;
+        s.connect(f); f.connect(g); g.connect(this.mestre); s.start(t);
+    },
+    agendar() {
+        if (!this.ctx || !this.ligada) return;
+        const tempo = 60 / MUSICA.bpm;
+        while (this.prox < this.ctx.currentTime + 0.35) {
+            const [n, d] = this.melodia[this.passo];
+            const f = 261.63 * Math.pow(2, n / 12);
+            this.nota(f, this.prox, d * tempo * 0.9, "square", 0.22);
+            this.nota(f * 2, this.prox, d * tempo * 0.5, "triangle", 0.08);
+            if (this.passo === 0) this.compasso = 0;
+            this.passo++;
+            const fim = this.passo >= this.melodia.length;
+            this.prox += d * tempo;
+            if (fim) this.passo = 0;
+        }
+        // baixo e guizos numa grelha separada de tempos
+        while (this.proxBaixo < this.ctx.currentTime + 0.35) {
+            const bar = Math.floor(this.tempoBaixo / 4) % 16, bt = this.tempoBaixo % 4;
+            const raiz = 261.63 * Math.pow(2, (this.baixo[bar] - 12) / 12);
+            if (bt === 0 || bt === 2) this.nota(bt === 0 ? raiz : raiz * 1.5, this.proxBaixo, tempo * 0.8, "triangle", 0.3);
+            this.guizo(this.proxBaixo + (bt % 2 ? 0 : 0));
+            this.tempoBaixo++;
+            this.proxBaixo += tempo;
+        }
+    },
+    iniciar() {
+        if (!this.ligada) { this.iniciada = true; return; }
+        if (!this.garantirAudio()) return;
+        this.iniciada = true;
+        if (this.ctx.state === "suspended") this.ctx.resume();
+        if (!this.timer) {
+            this.prox = this.proxBaixo = this.ctx.currentTime + 0.1;
+            this.passo = 0; this.tempoBaixo = 0;
+            this.timer = setInterval(() => this.agendar(), 100);
+        }
+    },
+    parar() { if (this.ctx && this.ctx.state === "running") this.ctx.suspend(); },
+    atualizar() { if (this.botao()) this.botao().textContent = this.ligada ? "\u266A" : "\u2715"; },
+    alternar() {
+        this.ligada = !this.ligada;
+        try { localStorage.setItem("musica", this.ligada ? "on" : "off"); } catch (e) {}
+        if (this.ligada) this.iniciar(); else this.parar();
+        this.atualizar();
+    }
+};
+musica.criar();
+if (document.getElementById("som")) document.getElementById("som").addEventListener("click", () => musica.alternar());
+document.addEventListener("visibilitychange", () => {
+    if (!musica.ctx) return;
+    if (document.hidden) musica.parar(); else if (musica.ligada && musica.iniciada) musica.iniciar();
+});
+
 // =================================================
 
 // ===================== MOTOR DE PIXEL ART =====================
@@ -218,13 +365,15 @@ const POSES = {
         L: { manga: [[3, 12, 1, 3]], mao: [2, 15] }, R: { manga: [[10, 12, 1, 2]], mao: [11, 14] } },
     salto: { pernas: [[4, 16, 2, 1], [8, 16, 2, 1]], sapatos: [[3, 17, 3, 1], [8, 17, 3, 1]],
         L: { manga: [[3, 12, 1, 1], [2, 11, 1, 1]], mao: [2, 10] }, R: { manga: [[10, 12, 1, 1], [11, 11, 1, 1]], mao: [11, 10] } },
+    cai: { pernas: [[3, 16, 2, 2], [9, 16, 2, 2]], sapatos: [[2, 18, 3, 1], [9, 18, 3, 1]],
+        L: { manga: [[3, 12, 1, 2]], mao: [2, 14] }, R: { manga: [[10, 12, 1, 2]], mao: [11, 14] } },
     abrir: { pernas: [[4, 16, 2, 2], [8, 16, 2, 2]], sapatos: [[3, 18, 3, 1], [8, 18, 3, 1]],
         L: { manga: [[2, 12, 2, 1]], mao: [1, 12] }, R: { manga: [[10, 12, 2, 1]], mao: [12, 12] } },
     acenar: { pernas: [[4, 16, 2, 2], [8, 16, 2, 2]], sapatos: [[3, 18, 3, 1], [8, 18, 3, 1]],
         L: { manga: [[3, 12, 1, 3]], mao: [3, 15] }, R: { manga: [[10, 12, 1, 1], [11, 11, 1, 1]], mao: [12, 10] } }
 };
 
-function personagem(g, tipo, dx, pose, feliz, bracos) {
+function personagem(g, tipo, dx, pose, feliz, bracos, opt = {}) {
     const ela = tipo === "ela", p = ela ? PAL_ELA : PAL_EU, po = POSES[pose];
     const R = (x, y, w, h, c) => retangulo(g, dx + x, y, w, h, c);
     if (ela) { R(2, 11, 2, 3, p.K); R(10, 11, 2, 3, p.K); }          // cabelo comprido atrás
@@ -233,31 +382,36 @@ function personagem(g, tipo, dx, pose, feliz, bracos) {
     po.sapatos.forEach(([x, y, w, h]) => R(x, y, w, h, p.sapato));
     let cab = (ela ? CABECA_ELA : CABECA_EU).slice();
     if (feliz) {
-        if (ela) { cab[5] = cab[5].replace(/E/g, "S"); cab[8] = "..KSSMMMMSSK.."; }
-        else cab[9] = "..HSSMMMMSSH..";
+        if (ela) { cab[5] = cab[5].replace(/E/g, "S"); if (feliz !== "triste") cab[8] = "..KSSMMMMSSK.."; }
+        else if (feliz !== "triste") cab[9] = "..HSSMMMMSSH..";
     }
-    mapa(g, dx, ela ? 1 : 0, cab, p);
+    mapa(g, dx + (opt.cabX || 0), (ela ? 1 : 0) + (opt.cabY || 0), cab, p);
     if (bracos) [po.L, po.R].forEach(b => {
         b.manga.forEach(([x, y, w, h]) => R(x, y, w, h, p.sombra));
         R(b.mao[0], b.mao[1], 1, 1, p.S);
     });
 }
 
-function grelhaPersonagem(tipo, pose, feliz) {
+function grelhaPersonagem(tipo, pose, feliz, extra = {}) {
     const g = grelha(14, 19);
-    personagem(g, tipo, 0, pose, feliz, true);
+    personagem(g, tipo, 0, pose, feliz, true, extra);
+    if (extra.sobe) { g.shift(); g.push(Array(14).fill(null)); }      // a meio do passo o corpo sobe um pouco
     return g;
 }
 
-// Os dois abraçados
-function grelhaAbraco() {
-    const g = grelha(24, 19);
-    personagem(g, "ela", 0, "parada", true, false);
-    retangulo(g, 10, 13, 10, 2, PAL_ELA.sombra);   // o braço dela por trás de mim
-    retangulo(g, 20, 13, 1, 2, PAL_ELA.S);
-    personagem(g, "eu", 10, "parada", true, false);
-    retangulo(g, 6, 14, 8, 2, PAL_EU.sombra);      // o meu braço à volta dela
-    retangulo(g, 5, 14, 1, 2, PAL_EU.S);
+// Os dois abraçados: cabeças encostadas, os braços cruzados à volta das costas um do outro
+// v = 0 normal, 1 apertado
+function grelhaAbraco(v) {
+    const g = grelha(23, 19), d = v === 1 ? 7 : 8, c = v === 1 ? 0 : 1, k = d - 7;
+    personagem(g, "ela", 0, "parada", true, false, { cabX: -c, cabY: 1 });
+    personagem(g, "eu", d, "parada", true, false, { cabX: c });
+    const R = (x, y, w, h, cor) => retangulo(g, x, y, w, h, cor);
+    // braço dela: do ombro, dobra no cotovelo e sobe até às minhas costas
+    R(9, 12, 2 + k, 2, PAL_ELA.roupa); R(11 + k, 12, 1, 1, PAL_ELA.roupa); R(11 + k, 13, 2, 1, PAL_ELA.sombra);
+    R(13 + k, 12, 2, 1, PAL_ELA.roupa); R(15 + k, 11, 1, 2, PAL_ELA.S);
+    // o meu braço: do ombro, dobra e vai até às costas dela
+    R(d + 3, 12, 2, 1, PAL_EU.roupa); R(d + 2, 13, 2, 2, PAL_EU.roupa);
+    R(5, 14, d - 4, 1, PAL_EU.sombra); R(4, 13, 1, 2, PAL_EU.S);
     return g;
 }
 
@@ -277,6 +431,39 @@ const BONECO = [
     "..WWWWWWWB.."
 ];
 const PES_BONECO = [["..FF....FF.."], ["...FF..FF..."]];
+
+// Pinguim de gorro, a bambolear
+const PAL_PIN = { K: 0x3a4470, W: 0xf0f5ff, O: 0xffa42b, R: 0xd93a4f, E: 0x151525 };
+const PINGUIM = [
+    "....RRRR....", "...RRRRRR...", "..WWWWWWWW..", ".KKKKKKKKKK.", ".KKWWKKWWKK.", ".KKWEKKEWKK.",
+    ".KKKKOOKKKK.", ".KKWWWWWWKK.", "KKKWWWWWWKKK", "KKKWWWWWWKKK", ".KKWWWWWWKK.", "..KKWWWWKK..", "...KKKKKK..."
+];
+const PES_PINGUIM = ["..OOO..OOO..", "...OOO.OOO.."];
+
+// Morcego com três posições das asas
+const PAL_BAT = { B: 0x6b46a8, W: 0x8a63c9, E: 0xffe14a, F: 0xffffff };
+const MORCEGO = [
+    ["WW..B....B..WW", "WWW.BBBBBB.WWW", ".WWWBEBBEBWWW.", "..WWBBBBBBWW..", "....BFBBFB....", ".....BBBB.....", ".............."],
+    ["....B....B....", "....BBBBBB....", "WWWWBEBBEBWWWW", ".WWWBBBBBBWWW.", "....BFBBFB....", ".....BBBB.....", ".............."],
+    ["....B....B....", "....BBBBBB....", "....BEBBEB....", "..W.BBBBBB.W..", ".WWWBFBBFBWWW.", "WWW..BBBB..WWW", "WW..........WW"]
+];
+
+// Gelatina de gelo que salta: w x h é o tamanho do corpo (a base fica sempre em baixo)
+function grelhaSlime(w, h) {
+    const g = grelha(12, 11);
+    for (let y = 0; y < h; y++) {
+        const gy = 11 - h + y, u = (h - 1 - y) / h, meia = (w / 2) * Math.sqrt(1 - u * u * 0.85);
+        for (let x = 0; x < 12; x++) {
+            const d = x + 0.5 - 6;
+            if (Math.abs(d) <= meia) g[gy][x] = (d > meia - 1.1 || y === h - 1) ? 0x3fa4d8 : 0x6fd3ff;
+        }
+    }
+    const ey = 11 - h + Math.max(1, h - 5);
+    retangulo(g, 4, ey, 1, 2, 0x151525); retangulo(g, 7, ey, 1, 2, 0x151525);
+    retangulo(g, 3, ey - 1, 2, 1, 0x151525); retangulo(g, 7, ey - 1, 2, 1, 0x151525);   // sobrolhos zangados
+    if (g[11 - h + 1][3]) g[11 - h + 1][3] = 0xcff3ff;
+    return g;
+}
 
 // ===================== TEXTURAS =====================
 function gerarTexturas(cena) {
@@ -303,18 +490,44 @@ function gerarTexturas(cena) {
     T("gelo", gelo, { cor: CONTORNO });
 
     // Personagens
-    ["parada", "passo1", "passo2", "salto", "abrir"].forEach(p =>
+    ["parada", "passo1", "passo2", "salto", "cai", "abrir"].forEach(p =>
         T("ela_" + p, grelhaPersonagem("ela", p, false), { cor: CONTORNO, topo: 1 }));
     T("ela_pisca", grelhaPersonagem("ela", "parada", true), { cor: CONTORNO, topo: 1 });
+    T("ela_sobe", grelhaPersonagem("ela", "parada", false, { sobe: true }), { cor: CONTORNO, topo: 1 });
+    T("ela_respira", grelhaPersonagem("ela", "parada", false, { cabY: 1 }), { cor: CONTORNO, topo: 1 });
+    T("eu_sobe", grelhaPersonagem("eu", "parada", false, { sobe: true }), { cor: CONTORNO, topo: 1 });
     ["parada", "passo1", "passo2", "acenar", "abrir"].forEach(p =>
         T("eu_" + p, grelhaPersonagem("eu", p, false), { cor: CONTORNO, topo: 1 }));
-    T("abraco", grelhaAbraco(), { cor: CONTORNO, topo: 1 });
+    T("ela_morta", grelhaPersonagem("ela", "salto", "triste"), { cor: CONTORNO, topo: 1 });
+    T("abraco", grelhaAbraco(0), { cor: CONTORNO, topo: 1 });
+    T("abraco2", grelhaAbraco(1), { cor: CONTORNO, topo: 1 });
 
     // Inimigos
     [0, 1].forEach(n => {
         const g = grelhaDeMapa(BONECO.concat(PES_BONECO[n]), PAL_NEVE);
         T("inimigo" + (n + 1), g, { cor: CONTORNO });
     });
+
+    PES_PINGUIM.forEach((pes, n) =>
+        T("pin" + (n + 1), grelhaDeMapa(PINGUIM.concat([pes]), PAL_PIN), { cor: CONTORNO }));
+    MORCEGO.forEach((m, n) => T("bat" + (n + 1), grelhaDeMapa(m, PAL_BAT), { cor: CONTORNO }));
+    T("slime_a", grelhaSlime(10, 8), { cor: CONTORNO });
+    T("slime_b", grelhaSlime(12, 6), { cor: CONTORNO });
+    T("slime_c", grelhaSlime(8, 10), { cor: CONTORNO });
+
+    // Poderes
+    T("p_cacau", grelhaDeMapa([
+        "..S..S.....", "...S..S....", "...WW......", "..BBBBB....", ".RRRRRRRR..", ".RRRRRRRRR.", ".RRRRRR..R.",
+        ".RRRRRR..R.", ".RRRRRRRR..", "..RRRRRR..."
+    ], { S: 0xdfe8ff, W: 0xffffff, B: 0x8b4a2b, R: 0xe8456f }), { cor: 0x4a1030 });
+    T("p_botas", grelhaDeMapa([
+        ".WWWWW....", ".RRRRR....", ".RRRRR....", ".RRRRR....", ".RRRRRRRR.", ".RRRRRRRR.",
+        ".GGGGGGG..", "..GGGGGGG.", ".GGGGGGG..", "..GGGGGGG."
+    ], { W: 0xffffff, R: 0xe8456f, G: 0xaab4d4 }), { cor: 0x4a1030 });
+    T("p_estrela", grelhaDeMapa([
+        ".....Y.....", ".....Y.....", "....YOY....", "YYYYYOYYYYY", ".YYYYYYYYY.", "..YYYYYYY..",
+        "..YYYYYYY..", ".YYYY.YYYY.", ".YYY...YYY.", ".YY.....YY."
+    ], { Y: 0xffd447, O: 0xfff2a0 }), { cor: 0x6b4a10 });
 
     // Corações (apanhar, vidas cheias e vazias)
     const CORACAO = [
@@ -400,6 +613,11 @@ class Jogo extends Phaser.Scene {
         this.estavaNoChao = true;
         this.parado = true;
         this.terminado = false;
+        this.erguido = false;
+        this.apertar = null;
+        this.poder = null;
+        this.poderAte = 0;
+        this.contaVapor = 0;
         this.ultimoChao = 0;
         this.pedidoSalto = -1000;
         this.saltoAntes = false;
@@ -415,13 +633,6 @@ class Jogo extends Phaser.Scene {
         CHAO.forEach(([a, b]) => this.bloco(chao, a, 480, b - a, 60));
         PLATAFORMAS.forEach(([x, y, w]) => this.bloco(chao, x, y, w, 20));
 
-        // Plataforma móvel sobre o buraco grande
-        const movel = this.physics.add.image(1580, 492, "gelo").setImmovable(true);
-        movel.body.allowGravity = false;
-        movel.body.setFriction(1, 0);
-        movel.setVelocityX(80);
-        this.movel = movel;
-
         // O corpo físico é invisível; a "boneca" é o que se vê e se anima
         this.jogadora = this.physics.add.sprite(80, 448, "ela_parada").setVisible(false);
         this.jogadora.body.setSize(28, 56).setOffset(10, 9);
@@ -429,7 +640,16 @@ class Jogo extends Phaser.Scene {
         this.boneca = this.add.sprite(80, 480 + PES, "ela_parada").setOrigin(0.5, 1).setDepth(3);
         this.physics.world.checkCollision.down = false;
         this.physics.add.collider(this.jogadora, chao);
-        this.physics.add.collider(this.jogadora, movel);
+        // Plataformas de gelo que andam, sobre os buracos grandes
+        this.moveis = MOVEIS.map(([a, b, y]) => {
+            const m = this.physics.add.image(a, y, "gelo").setImmovable(true);
+            m.body.allowGravity = false;
+            m.body.setFriction(1, 0);
+            m.setVelocityX(80);
+            m.limites = [a, b];
+            this.physics.add.collider(this.jogadora, m);
+            return m;
+        });
         this.cameras.main.startFollow(this.jogadora, true, 0.1, 0.1);
 
         this.po = this.add.particles(0, 0, "floco", {
@@ -437,8 +657,32 @@ class Jogo extends Phaser.Scene {
             angle: { min: 180, max: 360 }, scale: { start: 1, end: 0 }
         }).setDepth(4);
 
+        this.vapor = this.add.particles(0, 0, "floco", {
+            emitting: false, lifespan: 600, speedY: { min: -70, max: -25 }, speedX: { min: -15, max: 15 },
+            scale: { start: 2, end: 0 }, alpha: { start: 0.8, end: 0 }, tint: 0xffe3c4
+        }).setDepth(2);
+        this.rastro = this.add.particles(0, 0, "floco", {
+            emitting: false, lifespan: 500, speed: { min: 20, max: 80 }, scale: { start: 2.5, end: 0 },
+            tint: [0xff4b60, 0xffd447, 0x75d69c, 0x66ccff, 0xff78ae]
+        }).setDepth(2);
+
+        // Poderes espalhados pelo caminho
+        PODERES.forEach(([tipo, x]) => {
+            const p = this.physics.add.image(x, 436, INFO_PODER[tipo].tex);
+            p.body.allowGravity = false;
+            this.tweens.add({ targets: p, y: p.y - 8, duration: 650, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+            const brilho = this.add.circle(x, 436, 28, INFO_PODER[tipo].cor, 0.18).setDepth(-0.5);
+            this.tweens.add({ targets: brilho, scale: 1.5, alpha: 0.05, duration: 900, yoyo: true, repeat: -1 });
+            this.physics.add.overlap(this.jogadora, p, () => {
+                if (this.morrendo) return;
+                p.destroy(); brilho.destroy();
+                this.po.explode(16, p.x, p.y);
+                this.ativarPoder(tipo);
+            });
+        });
+
         const seguir = () => {
-            if (!this.terminado) this.boneca.setPosition(this.jogadora.x, this.jogadora.y + 32 + PES);
+            if (!this.terminado && !this.morrendo) this.boneca.setPosition(this.jogadora.x, this.jogadora.y + 32 + PES);
         };
         this.events.on("postupdate", seguir);
         this.events.once("shutdown", () => this.events.off("postupdate", seguir));
@@ -446,8 +690,9 @@ class Jogo extends Phaser.Scene {
         // Corações: a mensagem só aparece quando ela está em terra firme
         const mensagens = TEXTOS.memorias.slice(0, CORACOES.length);
         this.total = mensagens.length;
+        const posicoes = escolher(CORACOES, this.total);
         mensagens.forEach((msg, i) => {
-            const c = this.physics.add.image(CORACOES[i][0], CORACOES[i][1], "coracao");
+            const c = this.physics.add.image(posicoes[i][0], posicoes[i][1], "coracao");
             c.body.allowGravity = false;
             this.tweens.add({ targets: c, y: c.y - 6, duration: 700, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
             this.physics.add.overlap(this.jogadora, c, () => {
@@ -463,38 +708,30 @@ class Jogo extends Phaser.Scene {
         });
 
         // Inimigos (opcionais: saltar em cima vence-os)
-        this.inimigos = INIMIGOS.map(([a, b]) => {
-            const m = this.physics.add.sprite(b, 462, "inimigo1");
-            m.body.allowGravity = false;
-            m.body.setSize(30, 32).setOffset(6, 7);
+        this.inimigos = ENIGMAS.map(([tipo, a, b], i) => {
+            const t = TIPOS[tipo], voa = tipo === "morcego";
+            const m = this.physics.add.sprite(tipo === "slime" ? a : b, voa ? ALTURA_MORCEGO : 480 + PES - t.th / 2, t.tex);
+            m.tipo = tipo;
             m.limites = [a, b];
-            m.setVelocityX(-70);
-            m.play("marchar");
+            m.dir = -1;
+            m.espera = 0;
+            m.body.setSize(t.bw, t.bh).setOffset((t.tw - t.bw) / 2, voa ? (t.th - t.bh) / 2 : t.th - PES - t.bh);
+            if (tipo === "slime") this.physics.add.collider(m, chao);
+            else m.body.allowGravity = false;
+            if (t.anim) m.play(t.anim);
+            if (t.vel) m.setVelocityX(-t.vel);
             this.physics.add.overlap(this.jogadora, m, () => this.tocarInimigo(m));
             return m;
         });
 
         // Final: eu à espera dela, ao lado do presente
-        this.add.image(4130, 480 + PES, "presente").setOrigin(0.5, 1);
-        const eu = this.add.image(4050, 480 + PES, "eu_parada").setOrigin(0.5, 1).setDepth(2);
-        this.time.addEvent({ delay: 450, loop: true, callback: () => {
+        this.add.image(EU_X + 90, 480 + PES, "presente").setOrigin(0.5, 1);
+        const eu = this.add.sprite(EU_X, 480 + PES, "eu_parada").setOrigin(0.5, 1).setDepth(2);
+        this.eventoEu = this.time.addEvent({ delay: 450, loop: true, callback: () => {
             if (!this.terminado) eu.setTexture(eu.texture.key === "eu_parada" ? "eu_acenar" : "eu_parada");
         } });
-        const zona = this.add.zone(4050, 330, 40, 300);
-        this.physics.add.existing(zona, true);
+        this.eu = eu;
         this.aviso_ate = 0;
-        this.physics.add.overlap(this.jogadora, zona, () => {
-            if (this.terminado || this.fila.length) return;
-            if (this.apanhados < this.total) {
-                if (this.time.now > this.aviso_ate) {
-                    this.aviso_ate = this.time.now + 3000;
-                    const f = this.total - this.apanhados;
-                    this.aviso(`Faltam ${f} ${f === 1 ? "coração" : "corações"}!`);
-                }
-                return;
-            }
-            this.abracar(eu);
-        });
 
         // HUD: vidas em corações e contador de memórias
         this.hud = [];
@@ -510,6 +747,13 @@ class Jogo extends Phaser.Scene {
             fontFamily: FONTE, fontSize: "16px", color: "#ffffff", stroke: "#17152b", strokeThickness: 5
         }).setScrollFactor(0).setDepth(5);
         this.hud.push(icone, this.contador);
+        this.barra = [this.add.rectangle(760, 28, 204, 14, 0x17152b).setStrokeStyle(2, 0xff78ae),
+            this.add.rectangle(760, 28, 196, 6, 0x2c2755)];
+        this.marca = this.add.image(662, 28, "cMini");
+        this.barra.concat([this.marca]).forEach(o => { o.setScrollFactor(0).setDepth(5); this.hud.push(o); });
+        this.poderIcone = this.add.image(30, 106, "p_cacau").setScale(0.75).setScrollFactor(0).setDepth(5).setVisible(false);
+        this.poderBarra = this.add.rectangle(54, 106, 120, 8, 0xffd447).setOrigin(0, 0.5).setScrollFactor(0).setDepth(5).setVisible(false);
+        this.hud.push(this.poderIcone, this.poderBarra);
         this.atualizarContador();
 
         this.teclas = this.input.keyboard.createCursorKeys();
@@ -544,8 +788,11 @@ class Jogo extends Phaser.Scene {
         gerarSerra(this, "serraPerto", [[6, 22, 1.2], [20, 30, 1.1], [36, 24, 1.1], [50, 32, 1.3]], 0x3b3470, 0xb8c0ea);
 
         const quadros = nomes => nomes.map(key => ({ key }));
-        this.anims.create({ key: "andar", frames: quadros(["ela_passo1", "ela_parada", "ela_passo2", "ela_parada"]), frameRate: 10, repeat: -1 });
+        this.anims.create({ key: "andar", frames: quadros(["ela_passo1", "ela_sobe", "ela_passo2", "ela_sobe"]), frameRate: 12, repeat: -1 });
         this.anims.create({ key: "marchar", frames: quadros(["inimigo1", "inimigo2"]), frameRate: 6, repeat: -1 });
+        this.anims.create({ key: "bambolear", frames: quadros(["pin1", "pin2"]), frameRate: 7, repeat: -1 });
+        this.anims.create({ key: "bater", frames: quadros(["bat1", "bat2", "bat3", "bat2"]), frameRate: 10, repeat: -1 });
+        this.anims.create({ key: "euAndar", frames: quadros(["eu_passo1", "eu_sobe", "eu_passo2", "eu_sobe"]), frameRate: 12, repeat: -1 });
     }
 
     criarCenario() {
@@ -586,13 +833,16 @@ class Jogo extends Phaser.Scene {
         this.add.image(820, 90, "lua").setScrollFactor(0);
 
         // Montanhas em duas camadas (cada bloco é espelhado para a ligação ser contínua)
-        [["serraLonge", 0.15, 5], ["serraPerto", 0.35, 7]].forEach(([chave, f, n]) => {
+        [["serraLonge", 0.15], ["serraPerto", 0.35]].forEach(([chave, f]) => {
+            const n = Math.ceil((LARGURA + (MUNDO - LARGURA) * f) / 330) + 1;
             for (let i = 0; i < n; i++)
                 this.add.image(i * 330, 480, chave).setOrigin(0, 1).setScrollFactor(f, 1).setFlipX(i % 2 === 1);
         });
 
-        [140, 540, 800, 1400, 1950, 2520, 2980, 3600, 3880].forEach(x =>
-            this.add.image(x, 480 + 4, "arvore").setOrigin(0.5, 1));
+        CHAO.forEach(([a, b]) => {
+            for (let x = a + 100 + ((a / 7) % 90); x < b - 110; x += 330 + ((x / 3) % 120))
+                if (x < EU_X - 160 || x > EU_X + 220) this.add.image(Math.round(x), 480 + 4, "arvore").setOrigin(0.5, 1);
+        });
 
         // Luzes de Natal no topo
         const cores = [0xff4b60, 0xffd447, 0x66ccff, 0x75d69c], luzes = [[], [], [], []];
@@ -612,7 +862,11 @@ class Jogo extends Phaser.Scene {
 
     // ---------- interface ----------
     atualizarContador() {
-        this.hudVidas.forEach((h, i) => h.setTexture(i < this.vidas ? "cMini" : "cMiniVazio"));
+        this.hudVidas.forEach((h, i) => {
+            const cheio = i < this.vidas;
+            if (!cheio && h.texture.key === "cMini") this.tweens.add({ targets: h, scale: 2, duration: 160, yoyo: true });
+            h.setTexture(cheio ? "cMini" : "cMiniVazio");
+        });
         this.contador.setText(`${this.apanhados}/${this.total}`);
     }
 
@@ -623,44 +877,99 @@ class Jogo extends Phaser.Scene {
         this.tweens.add({ targets: t, alpha: 0, y: 90, delay: 1800, duration: 500, onComplete: () => t.destroy() });
     }
 
+    // Balão de mensagem: entra com um salto elástico, escreve o texto letra a letra e sai a encolher
     painel(texto, botao, depois, centro = 270) {
         this.parado = true;
         this.physics.pause();
-        const x0 = 140, y0 = centro - 170, w = 680, h = 340;
+        const w = 680, h = 340, x0 = -w / 2, y0 = -h / 2;
         const fundo = this.add.graphics();
         fundo.fillStyle(0x0b0919).fillRect(x0 + 8, y0 + 8, w, h);
         fundo.fillStyle(0xff78ae).fillRect(x0 + 6, y0, w - 12, h).fillRect(x0, y0 + 6, w, h - 12);
         fundo.fillStyle(0x17152b).fillRect(x0 + 12, y0 + 6, w - 24, h - 12).fillRect(x0 + 6, y0 + 12, w - 12, h - 24);
+        for (let i = 0; i < 4; i++) fundo.fillStyle(0xff78ae).fillRect(-24 + i * 6, y0 + h - 6 + i * 6, 48 - i * 12, 6);   // pontinha do balão
+        for (let i = 0; i < 3; i++) fundo.fillStyle(0x17152b).fillRect(-18 + i * 6, y0 + h - 6 + i * 6, 36 - i * 12, 6);
+
         const msg = this.add.text(480, centro - 35, texto, {
             fontFamily: FONTE, fontSize: "14px", color: "#ffffff", align: "center",
             wordWrap: { width: 600 }, lineSpacing: 10
         }).setOrigin(0.5);
         // Se a mensagem for comprida, encolhe a letra para caber na caixa
         for (let t = 14; msg.height > 220 && t > 9; t--) msg.setFontSize(t - 1 + "px");
+        const linhas = msg.getWrappedText ? msg.getWrappedText(texto) : null;
+        const completo = Array.isArray(linhas) ? linhas.join("\n") : texto;
+        msg.setFixedSize(600, msg.height);    // tamanho fixo: o texto não treme enquanto é escrito
+        msg.setText("");
         const b = this.add.text(480, centro + 125, botao, {
             fontFamily: FONTE, fontSize: "14px", color: "#17152b", backgroundColor: "#ff78ae", padding: { x: 18, y: 12 }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-        const partes = [fundo, msg, b];
-        partes.forEach(p => p.setScrollFactor(0).setDepth(10));
+        const topo = this.add.image(480, centro + y0, "coracao");
+        const partes = [[fundo, 0, 0, 1], [msg, 0, -35, 1], [b, 0, 125, 1], [topo, 0, y0, 1.4]];
+        partes.forEach(([o]) => o.setScrollFactor(0).setDepth(10));
+        topo.setDepth(11);
+        const aplicar = k => partes.forEach(([o, dx, dy, e]) =>
+            o.setPosition(480 + dx * k, centro + dy * k).setScale(k * e).setAlpha(Math.min(1, k * 2)));
+        const anim = { k: 0.1 };
+        aplicar(0.1);
+        this.som([523, 784]);
+        const rajada = this.add.particles(480, centro, "coracao", {
+            emitting: false, speed: { min: 140, max: 320 }, angle: { min: 200, max: 340 }, gravityY: 260,
+            lifespan: 1100, scale: { start: 0.7, end: 0.1 }
+        }).setScrollFactor(0).setDepth(12);
+        rajada.explode(14);
 
-        let fechado = false;
+        let pronto = false, escrevendo = false, fechado = false, relogio = null;
+        const terminar = () => {
+            if (relogio) relogio.remove();
+            msg.setText(completo);
+            escrevendo = false;
+        };
+        const escrever = () => {
+            pronto = true;
+            this.tweens.add({ targets: b, alpha: 0.6, duration: 600, yoyo: true, repeat: -1 });
+            let n = 0;
+            escrevendo = completo.length > 0;
+            if (!escrevendo) return;
+            relogio = this.time.addEvent({ delay: 28, loop: true, callback: () => {
+                n++;
+                msg.setText(completo.slice(0, n));
+                if (n % 3 === 0) this.som([760], 0.02);
+                if (n >= completo.length) terminar();
+            } });
+        };
+        this.tweens.add({ targets: anim, k: 1, duration: 420, ease: "Back.easeOut",
+            onUpdate: () => aplicar(anim.k), onComplete: () => { aplicar(1); escrever(); } });
+
         const fechar = () => {
-            if (fechado) return;
+            if (!pronto || fechado) return;
+            if (escrevendo) { terminar(); return; }       // um toque acaba de escrever o texto
             fechado = true;
             this.input.keyboard.off("keydown-ENTER", fechar);
-            partes.forEach(p => p.destroy());
-            if (depois) return depois();
-            this.protegidaAte = Math.max(this.protegidaAte, this.time.now + 700);
-            this.pedidoSalto = -1000;
-            this.parado = false;
-            this.physics.resume();
+            this.input.keyboard.off("keydown-SPACE", fechar);
+            if (!musica.iniciada) musica.iniciar();        // o primeiro toque liberta o som no telemóvel
+            this.tweens.killTweensOf(b);
+            this.tweens.add({ targets: anim, k: 0.1, duration: 200, ease: "Back.easeIn",
+                onUpdate: () => aplicar(anim.k),
+                onComplete: () => {
+                    partes.forEach(([o]) => o.destroy());
+                    rajada.destroy();
+                    if (depois) return depois();
+                    this.protegidaAte = Math.max(this.protegidaAte, this.time.now + 700);
+                    this.pedidoSalto = -1000;
+                    this.saltoAntes = true;                // obriga a largar o salto antes de saltar outra vez
+                    this.parado = false;
+                    this.physics.resume();
+                } });
         };
         b.on("pointerdown", fechar);
         this.input.keyboard.on("keydown-ENTER", fechar);
-        this.events.once("shutdown", () => this.input.keyboard.off("keydown-ENTER", fechar));
+        this.input.keyboard.on("keydown-SPACE", fechar);
+        this.events.once("shutdown", () => {
+            this.input.keyboard.off("keydown-ENTER", fechar);
+            this.input.keyboard.off("keydown-SPACE", fechar);
+        });
     }
 
-    som(notas) {
+    som(notas, volume = 0.06) {
         const ctx = this.sound.context;
         if (!ctx) return;
         notas.forEach((f, i) => {
@@ -668,7 +977,7 @@ class Jogo extends Phaser.Scene {
             const t = ctx.currentTime + i * 0.12;
             o.type = "square";
             o.frequency.value = f;
-            v.gain.setValueAtTime(0.06, t);
+            v.gain.setValueAtTime(volume, t);
             v.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
             o.connect(v).connect(ctx.destination);
             o.start(t);
@@ -680,49 +989,108 @@ class Jogo extends Phaser.Scene {
     tocarInimigo(m) {
         if (this.terminado || this.parado || this.morrendo || !m.body.enable) return;
         const j = this.jogadora;
-        // Veio de cima: vence o inimigo
-        if (j.body.velocity.y > 0 && j.body.bottom < m.body.top + 20) {
+        // Veio de cima (ou tem a estrela): vence o inimigo
+        const estrela = this.poder === "estrela";
+        if (estrela || (j.body.velocity.y > 0 && j.body.bottom < m.body.top + 20)) {
             m.body.enable = false;
             m.anims.stop();
-            j.setVelocityY(-300);
+            if (!estrela) j.setVelocityY(this.poder === "botas" ? -430 : -300);
             this.po.explode(18, m.x, m.y);
             this.som([220, 440]);
-            this.tweens.add({ targets: m, scaleY: 0.2, scaleX: 1.4, y: m.y + 16, alpha: 0, duration: 350,
-                onComplete: () => m.setVisible(false) });
+            if (m.tipo === "morcego") {   // o morcego cai de asas fechadas
+                m.setTexture("bat3");
+                this.tweens.add({ targets: m, y: m.y + 150, angle: 180, alpha: 0, duration: 600, onComplete: () => m.setVisible(false) });
+            } else {
+                this.tweens.add({ targets: m, scaleY: 0.2, scaleX: 1.4, y: m.y + 16, alpha: 0, duration: 350,
+                    onComplete: () => m.setVisible(false) });
+            }
         } else if (this.time.now > this.protegidaAte) {
             this.perderVida();
         }
     }
 
+    ativarPoder(tipo) {
+        const info = INFO_PODER[tipo];
+        this.poder = tipo;
+        this.poderAte = this.time.now + info.dur;
+        this.poderDur = info.dur;
+        this.poderIcone.setTexture(info.tex).setVisible(true);
+        this.poderBarra.setFillStyle(info.cor).setAlpha(1).setVisible(true);
+        this.aviso(info.nome);
+        this.som([523, 659, 784, 988]);
+        this.boneca.clearTint();
+    }
+
+    acabarPoder() {
+        this.poder = null;
+        this.poderIcone.setVisible(false);
+        this.poderBarra.setVisible(false);
+        this.boneca.clearTint();
+        this.som([440, 330]);
+    }
+
     // Volta a pôr a jogadora no último sítio firme, com o corpo físico incluído
     reposicionar() {
+        this.jogadora.body.enable = true;
         this.jogadora.body.reset(this.seguro, 448);
         this.jogadora.setVelocity(0, 0);
         this.ultimoChao = -1000;
     }
 
-    perderVida() {
+    // Morre: faz uma pirueta de despedida e só depois perde a vida e volta ao último sítio firme
+    perderVida(causa = "inimigo") {
         if (this.morrendo || this.terminado) return;
-        this.morrendo = true;           // só se perde uma vida por queda
+        this.morrendo = true;
         this.vidas--;
+        if (this.poder) this.acabarPoder();
         this.atualizarContador();
         this.som([300, 220, 150]);
-        this.cameras.main.shake(250, 0.01);
-        if (this.vidas <= 0) {
-            this.terminado = true;
-            this.painel("Oh não!\n\nAinda estou à tua espera.\nTentas outra vez?", "Tentar outra vez",
-                () => this.scene.restart());
-            return;
+        this.cameras.main.shake(250, 0.012);
+        const j = this.jogadora, b = this.boneca;
+        const x = j.x, y = j.y + 32 + PES;
+        j.body.enable = false;
+        this.tweens.killTweensOf(b);
+        b.anims.stop();
+        b.setTexture("ela_morta").setAlpha(1).setScale(1).setPosition(x, y).setDepth(8);
+        this.po.explode(14, x, y - 30);
+        if (causa === "queda") {
+            // Cai pelo buraco a girar e a encolher
+            this.tweens.add({ targets: b, y: y + 90, angle: 540, scale: 0.3, alpha: 0, duration: 750, ease: "Quad.easeIn" });
+        } else {
+            // Leva o susto: salta para cima e cai pelo ecrã abaixo
+            this.cameras.main.stopFollow();
+            this.tweens.add({ targets: b, y: y - 80, duration: 280, ease: "Sine.easeOut",
+                onComplete: () => this.tweens.add({ targets: b, y: ALTURA + 120, angle: 360, duration: 800, ease: "Quad.easeIn" }) });
         }
-        this.protegidaAte = this.time.now + 3000;
+        this.time.delayedCall(1100, () => {
+            b.setAngle(0).setDepth(3);
+            if (this.vidas <= 0) {
+                this.terminado = true;
+                this.painel("Oh não!\n\nAinda estou à tua espera.\nTentas outra vez?", "Tentar outra vez",
+                    () => this.scene.restart());
+                return;
+            }
+            this.renascer();
+        });
+    }
+
+    // Reaparece com uma explosão de brilho e uns segundos de proteção
+    renascer() {
+        const b = this.boneca;
         this.reposicionar();
-        this.tweens.add({ targets: this.boneca, alpha: 0.2, duration: 150, yoyo: true, repeat: 8,
-            onComplete: () => this.boneca.setAlpha(1) });
-        this.time.delayedCall(1200, () => { this.morrendo = false; });
+        this.cameras.main.startFollow(this.jogadora, true, 0.1, 0.1);
+        b.setTexture("ela_parada").setPosition(this.seguro, 448 + 32 + PES).setScale(0).setAlpha(1);
+        this.tweens.add({ targets: b, scale: 1, duration: 420, ease: "Back.easeOut" });
+        this.rastro.explode(20, this.seguro, 440);
+        this.som([523, 784, 1047]);
+        this.protegidaAte = this.time.now + 3000;
+        this.tweens.add({ targets: b, alpha: 0.25, duration: 150, delay: 420, yoyo: true, repeat: 8,
+            onComplete: () => b.setAlpha(1) });
+        this.time.delayedCall(500, () => { this.morrendo = false; });
     }
 
     animar(noChao, vx) {
-        const b = this.boneca;
+        const b = this.boneca, vy = this.jogadora.body.velocity.y;
         if (noChao && !this.estavaNoChao) {
             // Aterragem: achata e levanta pó
             this.po.explode(8, b.x, b.y);
@@ -731,98 +1099,146 @@ class Jogo extends Phaser.Scene {
         this.estavaNoChao = noChao;
         if (!noChao) {
             b.anims.stop();
-            b.setTexture("ela_salto");
+            b.setTexture(vy < -40 ? "ela_salto" : vy > 120 ? "ela_cai" : "ela_parada");   // sobe de braços no ar, cai de braços abertos
         } else if (vx !== 0) {
             b.play("andar", true);
         } else {
             b.anims.stop();
-            b.setTexture(this.time.now % 3000 < 130 ? "ela_pisca" : "ela_parada");
+            const t = this.time.now % 3200;
+            b.setTexture(t < 130 ? "ela_pisca" : (this.time.now % 1800 < 900 ? "ela_parada" : "ela_respira"));
         }
     }
 
+    // O abraço, em cenas: caminhamos um para o outro, abrimos os braços, abraçamo-nos
+    // sempre com os pés no chão, balançamos devagar e rebentam fogos de artifício
     abracar(eu) {
         this.terminado = true;
         this.parado = true;
-        const j = this.jogadora, ela = this.boneca;
-        const lado = j.x <= eu.x ? -1 : 1;
+        const j = this.jogadora, ela = this.boneca, cam = this.cameras.main, chaoY = 480 + PES;
+        const lado = j.x <= eu.x ? -1 : 1;      // -1: ela vem da esquerda
+        j.body.setVelocity(0, 0);
         j.body.enable = false;
         this.tweens.killTweensOf([ela, eu]);
-        ela.setAlpha(1).setScale(1).setAngle(0).setFlipX(lado > 0);
-        eu.setScale(1);
+        if (this.eventoEu) this.eventoEu.remove();
+        ela.setAlpha(1).setScale(1).setFlipX(lado > 0).setY(chaoY).clearTint();
+        eu.setScale(1).setFlipX(lado < 0).setTexture("eu_parada").setY(chaoY);
         this.hud.forEach(h => h.setVisible(false));
-        this.cameras.main.zoomTo(2, 1500, "Sine.easeInOut");
+        const meio = (ela.x + eu.x) / 2;
+        cam.stopFollow();
+        cam.pan(meio, 395, 2400, "Sine.easeInOut");
+        cam.zoomTo(1.9, 2400, "Sine.easeInOut");
 
-        const meio = eu.x + lado * 36;
-        const coracoes = (freq) => this.add.particles(meio, 420, "coracao", {
-            speed: { min: 30, max: 100 }, angle: { min: 220, max: 320 }, lifespan: 1800,
-            scale: { start: 0.6, end: 0.1 }, alpha: { start: 1, end: 0 }, frequency: freq
-        }).setDepth(4);
+        let t = 0;
+        const em = (ms, f) => { t += ms; this.time.delayedCall(t, f); };
+        const mover = (alvo, props, ms, ease = "Sine.easeInOut") =>
+            this.tweens.add(Object.assign({ targets: alvo, duration: ms, ease }, props));
+        const corac = (x, y, n) => this.add.particles(x, y, "coracao", {
+            emitting: false, speed: { min: 40, max: 160 }, angle: { min: 220, max: 320 }, lifespan: 1400,
+            scale: { start: 0.6, end: 0.1 }, alpha: { start: 1, end: 0 }
+        }).setDepth(6).explode(n);
+        const fogos = this.add.particles(0, 0, "floco", {
+            emitting: false, speed: { min: 90, max: 280 }, lifespan: 1000, gravityY: 170,
+            scale: { start: 3, end: 0 }, tint: [0xff4b60, 0xffd447, 0x66ccff, 0x75d69c, 0xff78ae]
+        }).setDepth(5);
+        let abraco = null;
 
-        // 1) Ela corre até mim
+        // 1) Caminhamos um para o outro, a um passo natural
+        const falta = Math.abs(eu.x - ela.x) / 2 - 46;
+        const dur = Math.max(900, falta / 95 * 1000);
         ela.play("andar", true);
-        eu.setTexture("eu_parada");
-        this.tweens.add({
-            targets: ela, x: eu.x + lado * 72, y: 480 + PES, duration: 900,
-            onComplete: () => {
-                // 2) Abrimos os braços
-                ela.anims.stop();
-                ela.setTexture("ela_abrir");
-                eu.setTexture("eu_abrir");
-                this.time.delayedCall(600, () => {
-                    // 3) Saltamos para os braços um do outro
-                    this.tweens.add({ targets: eu, x: meio + 8, duration: 350, ease: "Quad.easeIn" });
-                    this.tweens.add({ targets: ela, y: 450 + PES, duration: 175, yoyo: true });
-                    this.tweens.add({ targets: ela, x: meio - 8, duration: 350, ease: "Quad.easeIn",
-                        onComplete: () => this.rodopiar(ela, eu, meio, lado, coracoes) });
-                });
-            }
+        eu.play("euAndar", true);
+        mover(ela, { x: meio + lado * 46 }, dur, "Sine.easeOut");
+        mover(eu, { x: meio - lado * 46 }, dur, "Sine.easeOut");
+        // 2) Paramos e abrimos os braços
+        em(dur + 50, () => {
+            ela.anims.stop(); eu.anims.stop();
+            ela.setTexture("ela_abrir"); eu.setTexture("eu_abrir");
+            corac(meio, chaoY - 120, 6);
+            this.som([659, 784]);
         });
-    }
-
-    rodopiar(ela, eu, meio, lado, coracoes) {
-        ela.setVisible(false);
-        eu.setVisible(false);
-        const abraco = this.add.image(meio, 480 + PES, "abraco").setOrigin(0.5, 1).setDepth(3).setFlipX(lado > 0);
-        this.cameras.main.flash(300, 255, 200, 220);
-        this.som([523, 659, 784, 1047]);
-        coracoes(140);
-
-        // 4) Abraço com uma volta no ar
-        this.tweens.add({ targets: abraco, y: 455 + PES, duration: 600, yoyo: true, ease: "Sine.easeOut" });
-        this.tweens.add({
-            targets: abraco, scaleX: -1, duration: 300, yoyo: true, repeat: 1,
-            onComplete: () => {
-                abraco.setScale(1);
-                this.tweens.add({ targets: abraco, y: abraco.y - 6, duration: 500, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
-            }
+        // 3) Dão um passo, o último, um para o outro
+        em(750, () => {
+            ela.play("andar", true); eu.play("euAndar", true);
+            mover(ela, { x: meio + lado * 14 }, 420, "Sine.easeInOut");
+            mover(eu, { x: meio - lado * 14 }, 420, "Sine.easeInOut");
         });
-
-        // 5) Coração grande por cima de nós
-        const grande = this.add.image(meio, 385, "coracao").setScale(0).setDepth(4);
-        this.tweens.add({
-            targets: grande, scale: 2, delay: 1200, duration: 600, ease: "Back.easeOut",
-            onComplete: () => this.tweens.add({ targets: grande, scale: 2.4, duration: 450, yoyo: true, repeat: -1 })
+        // 4) Abraço!
+        em(440, () => {
+            ela.setVisible(false); eu.setVisible(false);
+            abraco = this.add.image(meio, chaoY, "abraco").setOrigin(0.5, 1).setDepth(3).setFlipX(lado > 0);
+            cam.flash(350, 255, 210, 225);
+            this.som([523, 659, 784, 1047]);
+            corac(meio, chaoY - 90, 22);
+            this.apertar = this.time.addEvent({ delay: 650, loop: true, callback: () => {
+                if (abraco) abraco.setTexture(abraco.texture.key === "abraco" ? "abraco2" : "abraco");
+            } });
         });
-
-        this.time.delayedCall(4000, () => {
-            this.cameras.main.zoomTo(1, 800);
-            this.time.delayedCall(850, () =>
-                this.painel(TEXTOS.final, "Jogar outra vez", () => this.scene.restart(), 200));
+        // 5) Balançamos devagar, juntinhos
+        em(900, () => {
+            mover(abraco, { x: meio + 3 }, 700);
+            this.time.delayedCall(700, () => mover(abraco, { x: meio - 3 }, 1400));
+            this.time.delayedCall(2100, () => mover(abraco, { x: meio }, 700));
+            this.time.delayedCall(0, () => corac(meio, chaoY - 100, 10));
+            this.time.delayedCall(1400, () => corac(meio, chaoY - 100, 10));
+            this.som([392, 523]);
         });
+        // 6) Fogos de artifício por cima de nós
+        [0, 450, 900, 1350, 1800].forEach((d, n) => em(n ? d - [0, 450, 900, 1350, 1800][n - 1] : 0, () => {
+            fogos.explode(28, meio - 200 + n * 100, 300 + (n % 2) * 50);
+            this.som([300 + n * 90]);
+        }));
+        // 7) Aparece o coração grande
+        em(300, () => {
+            const grande = this.add.image(meio, chaoY - 125, "coracao").setScale(0).setDepth(6);
+            mover(grande, { scale: 2.2 }, 700, "Back.easeOut");
+            this.tweens.add({ targets: grande, scale: 2.6, delay: 700, duration: 500, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+        });
+        // 8) Afastamos a câmara e aparece a mensagem final
+        em(1400, () => {
+            if (this.apertar) this.apertar.remove();
+            cam.zoomTo(1, 1000, "Sine.easeInOut");
+            cam.pan(meio, 270, 1000, "Sine.easeInOut");
+        });
+        em(1200, () => this.painel(TEXTOS.final, "Jogar outra vez", () => this.scene.restart(), 200));
     }
 
     update(time) {
-        if (this.movel.x >= 1780) this.movel.setVelocityX(-80);
-        else if (this.movel.x <= 1580) this.movel.setVelocityX(80);
+        this.moveis.forEach(m => {
+            if (m.x >= m.limites[1]) m.setVelocityX(-80);
+            else if (m.x <= m.limites[0]) m.setVelocityX(80);
+        });
 
-        this.inimigos.forEach(m => {
+        this.inimigos.forEach((m, i) => {
             if (!m.body.enable) return;
-            if (m.x <= m.limites[0]) m.setVelocityX(70).setFlipX(true);
-            else if (m.x >= m.limites[1]) m.setVelocityX(-70).setFlipX(false);
+            const t = TIPOS[m.tipo];
+            if (m.tipo === "slime") {
+                // Agacha-se, salta e aterra, sempre dentro do seu pedaço de chão
+                if (m.body.blocked.down || m.body.touching.down) {
+                    if (!m.espera) {
+                        m.setVelocityX(0);
+                        if (m.x <= m.limites[0]) m.dir = 1; else if (m.x >= m.limites[1]) m.dir = -1;
+                        m.setFlipX(m.dir < 0);
+                        m.espera = time + 700 + (i % 3) * 150;
+                    } else if (time > m.espera) {
+                        m.espera = 0;
+                        m.setVelocity(m.dir * 100, -265);
+                        m.setTexture("slime_c");
+                    } else m.setTexture(time > m.espera - 260 ? "slime_b" : "slime_a");
+                } else {
+                    m.setVelocityX(m.dir * 100);          // no ar continua a avançar, mesmo que bata numa plataforma
+                    m.setTexture(m.body.velocity.y < 0 ? "slime_c" : "slime_a");
+                }
+                return;
+            }
+            if (m.x <= m.limites[0]) m.setVelocityX(t.vel).setFlipX(true);
+            else if (m.x >= m.limites[1]) m.setVelocityX(-t.vel).setFlipX(false);
+            if (m.tipo === "morcego") m.setVelocityY((ALTURA_MORCEGO + 26 * Math.sin(2 * time / 1000 + i) - m.y) * 6);   // voa em ondas suaves, sempre acima do chão
         });
 
         if (this.parado || this.terminado) return;
         const j = this.jogadora;
+        if (this.morrendo) return;
+        this.marca.x = 662 + Math.min(1, j.x / EU_X) * 196;
         const esq = this.teclas.left.isDown || toque.esquerda;
         const dir = this.teclas.right.isDown || toque.direita;
         const salto = this.teclas.space.isDown || this.teclas.up.isDown || toque.saltar;
@@ -834,8 +1250,38 @@ class Jogo extends Phaser.Scene {
             return;
         }
 
-        const vx = esq ? -250 : dir ? 250 : 0;
+        // Perto de mim: se já tem todos os corações e está no chão, vem o abraço
+        if (j.x > EU_X - 330) {
+            if (this.apanhados < this.total) {
+                if (this.time.now > this.aviso_ate) {
+                    this.aviso_ate = this.time.now + 3000;
+                    const f = this.total - this.apanhados;
+                    this.aviso(`Faltam ${f} ${f === 1 ? "coração" : "corações"}!`);
+                }
+            } else if (noChao && !this.fila.length && EU_X - j.x < 210) {
+                this.abracar(this.eu);
+                return;
+            }
+        }
+
+        // Poderes: o tempo acaba, a barra encolhe e cada um dá um efeito
+        if (this.poder) {
+            const resta = this.poderAte - this.time.now;
+            if (resta <= 0) this.acabarPoder();
+            else {
+                this.poderBarra.width = 120 * resta / this.poderDur;
+                if (this.poder === "estrela") this.boneca.setTint([0xff4b60, 0xffd447, 0x75d69c, 0x66ccff, 0xff78ae][Math.floor(time / 90) % 5]);
+                else if (resta < 2000) this.poderBarra.setAlpha(Math.floor(time / 150) % 2 ? 1 : 0.3);
+            }
+        }
+        const rapido = this.poder === "cacau" || this.poder === "estrela";
+        const vel = rapido ? 340 : 250;
+        const vx = esq ? -vel : dir ? vel : 0;
         j.setVelocityX(vx);
+        if (rapido && vx !== 0 && noChao && (this.contaVapor = (this.contaVapor + 1) % 3) === 0) {
+            if (this.poder === "cacau") this.vapor.explode(1, j.x - Math.sign(vx) * 14, j.y - 10);
+            else this.rastro.explode(2, j.x - Math.sign(vx) * 14, j.y + 20);
+        }
         if (esq) this.boneca.setFlipX(true);
         else if (dir) this.boneca.setFlipX(false);
 
@@ -845,21 +1291,19 @@ class Jogo extends Phaser.Scene {
         this.saltoAntes = salto;
         this.animar(noChao, vx);
         if (time - this.pedidoSalto < 120 && time - this.ultimoChao < 100) {
-            j.setVelocityY(-480);
+            j.setVelocityY(this.poder === "botas" ? -660 : -480);
             this.pedidoSalto = this.ultimoChao = -1000;
             this.po.explode(6, j.x, j.y + 32);
             this.tweens.add({ targets: this.boneca, scaleX: 0.88, scaleY: 1.12, duration: 120, yoyo: true });
-            this.som([330]);
+            this.som(this.poder === "botas" ? [330, 520, 760] : [330]);
+            if (this.poder === "botas") this.rastro.explode(8, j.x, j.y + 30);
         }
 
         // Guarda o último sítio firme, longe da beira dos buracos
         if (j.body.blocked.down && j.y > 440 && j.y < 456 && CHAO.some(([a, b]) => j.x > a + 60 && j.x < b - 60)) {
             this.seguro = j.x;
         }
-        if (j.y > ALTURA + 60) {
-            if (this.morrendo) this.reposicionar();   // já perdeu a vida desta queda
-            else this.perderVida();
-        }
+        if (j.y > ALTURA - 40) this.perderVida("queda");
     }
 }
 
